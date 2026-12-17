@@ -18,7 +18,6 @@
 
 #include "ascent/Ascent.h"
 #include "ascent/Utility.h"
-#include "hunter_params.hpp"
 
 namespace westonrobot {
 /*
@@ -42,14 +41,14 @@ class BicycleKinematics {
 
   /////////////////////////////////////
 
-  BicycleKinematics(control_t u);
+  BicycleKinematics(control_t u, double wheelbase);
 
   // x1 = x, x2 = y, x3 = theta
   void operator()(const asc::state_t &x, asc::state_t &xd, const double);
 
  private:
   control_t u_ = {0.0, 0.0};
-  static constexpr double L = HunterV2Params::wheelbase;
+  double L;  // wheelbase of this robot type (front to rear axle), in m
 };
 }  // namespace westonrobot
 

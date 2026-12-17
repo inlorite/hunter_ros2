@@ -10,6 +10,7 @@
 #ifndef HUNTER_MESSENGER_HPP
 #define HUNTER_MESSENGER_HPP
 
+#include <cmath>
 #include <string>
 #include <mutex>
 #include <memory>
@@ -35,15 +36,16 @@ namespace westonrobot {
 template <typename SystemModel>
 class SystemPropagator {
  public:
-  asc::state_t Propagate(asc::state_t init_state,
-                         typename SystemModel::control_t u, double t0,
-                         double tf, double dt) {
+  asc::state_t Propagate(asc::state_t init_state, SystemModel model,
+                         double t0, double tf, double dt) {
     double t = t0;
     asc::state_t x = init_state;
 
-    while (t <= tf) {
-      integrator_(SystemModel(u), x, t, dt);
-      // Note: you may need to add additional constraints to [x]
+    // Exactly (tf - t0) / dt steps. The old "while (t <= tf)" did one step too
+    // many on about half the ticks (rounding of t): the pose ran ~0.5 % ahead.
+    const int steps = static_cast<int>(std::lround((tf - t0) / dt));
+    for (int i = 0; i < steps; ++i) {
+      integrator_(model, x, t, dt);
     }
     return x;
   }
@@ -272,7 +274,8 @@ class HunterMessenger {
 
     asc::state_t state =
       model_.Propagate({position_x_, position_y_, theta_},
-                       {linear_speed_, steering_angle_}, 0, dt, dt / 100);
+                       BicycleKinematics({linear_speed_, steering_angle_}, l),
+                       0, dt, dt / 100);
     position_x_ = state[0];
     position_y_ = state[1];
     theta_ = state[2];
@@ -309,20 +312,28 @@ class HunterMessenger {
     odom_msg.twist.twist.linear.y = 0;
     odom_msg.twist.twist.angular.z = linear_speed_ / l * std::tan(steering_angle_);
 
+    // Covariances (variances on the diagonal; z, roll, pitch: not measured).
+    // From the 2026-12-15 floor drive vs the LiDAR track: the speed reads ~9 % high,
+    // the steering is within ~3 %. An EKF should fuse the TWIST, not this pose.
+    // Pose: dead reckoning that drifts ~10 % of the distance and of the turn:
+    // x, y sigma 0.5 m (5 m driven), yaw sigma 0.32 rad (18 deg, ~10 % of 180 deg).
     odom_msg.pose.covariance = {
-    0.001,      0.0,        0.0,        0.0,        0.0,        0.0,
-    0.0,        0.001,      0.0,        0.0,        0.0,        0.0,
+    0.25,       0.0,        0.0,        0.0,        0.0,        0.0,
+    0.0,        0.25,       0.0,        0.0,        0.0,        0.0,
     0.0,        0.0,        1000000.0,  0.0,        0.0,        0.0,
     0.0,        0.0,        0.0,        1000000.0,  0.0,        0.0,
     0.0,        0.0,        0.0,        0.0,        1000000.0,  0.0,
-    0.0,        0.0,        0.0,        0.0,        0.0,        1000.0};
+    0.0,        0.0,        0.0,        0.0,        0.0,        0.1};
+    // Twist: vx sigma 0.05 m/s (~10 % of the 0.5 m/s cap), vy sigma 0.03 m/s
+    // (Ackermann: no sideways motion), yaw rate sigma 0.05 rad/s (2.9 deg/s:
+    // ~10 % of the turn rate + steering lag; a gyro, if fused, should win).
     odom_msg.twist.covariance = {
-    0.001,      0.0,        0.0,        0.0,        0.0,        0.0,
+    0.0025,     0.0,        0.0,        0.0,        0.0,        0.0,
     0.0,        0.001,      0.0,        0.0,        0.0,        0.0,
     0.0,        0.0,        1000000.0,  0.0,        0.0,        0.0,
     0.0,        0.0,        0.0,        1000000.0,  0.0,        0.0,
     0.0,        0.0,        0.0,        0.0,        1000000.0,  0.0,
-    0.0,        0.0,        0.0,        0.0,        0.0,        1000.0};
+    0.0,        0.0,        0.0,        0.0,        0.0,        0.0025};
 
     odom_pub_->publish(odom_msg);
   }

@@ -14,7 +14,8 @@
 
 namespace westonrobot {
 
-BicycleKinematics::BicycleKinematics(control_t u) : u_(u) {}
+BicycleKinematics::BicycleKinematics(control_t u, double wheelbase)
+    : u_(u), L(wheelbase) {}
 
 // x1 = x, x2 = y, x4 = theta
 void BicycleKinematics::operator()(const asc::state_t &x, asc::state_t &xd,
